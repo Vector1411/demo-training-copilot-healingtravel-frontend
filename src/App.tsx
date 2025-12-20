@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { LandingPage } from './components/visitor/LandingPage';
 import { TourListPage } from './components/visitor/TourListPage';
 import { TourDetailPage } from './components/visitor/TourDetailPage';
@@ -7,6 +7,7 @@ import { AdminDashboard } from './components/admin/AdminDashboard';
 import { TourManagement } from './components/admin/TourManagement';
 import { RegistrationManagement } from './components/admin/RegistrationManagement';
 import { AdminLoginModal } from './components/AdminLoginModal';
+import { getAdminToken } from './services/auth/tokenStore';
 
 type PageType = 
   | 'landing' 
@@ -56,7 +57,20 @@ export default function App() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
 
+  useEffect(() => {
+    const stored = getAdminToken();
+    if (stored?.token) {
+      setIsAdmin(true);
+    }
+  }, []);
+
   const navigateToPage = (page: PageType, tourId?: string) => {
+    if (page === 'admin-dashboard' || page === 'admin-tours' || page === 'admin-registrations') {
+      if (!isAdmin) {
+        setIsLoginModalOpen(true);
+        return;
+      }
+    }
     if (tourId) setSelectedTourId(tourId);
     setCurrentPage(page);
     window.scrollTo(0, 0);

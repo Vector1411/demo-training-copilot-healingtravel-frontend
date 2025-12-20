@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   LayoutDashboard, 
   MapPin, 
@@ -9,78 +9,117 @@ import {
   Eye,
   X
 } from 'lucide-react';
-import { tours as initialTours } from '../../data/mockData';
-import { Tour } from '../../App';
+import {
+  fetchAdminTours,
+  fetchAdminTourDetail,
+  createAdminTour,
+  updateAdminTour,
+  AdminTourListItem,
+  AdminTourFormData,
+} from '../../services/api/adminTours';
 
 interface TourManagementProps {
   navigateToPage: (page: any) => void;
 }
 
 export const TourManagement: React.FC<TourManagementProps> = ({ navigateToPage }) => {
-  const [tours, setTours] = useState(initialTours);
+  const [tours, setTours] = useState<AdminTourListItem[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
-  const [editingTour, setEditingTour] = useState<Tour | null>(null);
-  const [formData, setFormData] = useState<Partial<Tour>>({
-    name: '',
-    location: '',
+  const [editingTourId, setEditingTourId] = useState<string | null>(null);
+  const [formData, setFormData] = useState<AdminTourFormData>({
+    title: '',
     description: '',
-    duration: '',
-    price: 0,
+    itinerary: '',
     startDate: '',
     endDate: '',
-    image: '',
-    status: 'OPEN',
-    content: {
-      introduction: '',
-      schedule: '',
-      activities: '',
-      suitableFor: '',
-      notes: ''
-    }
+    price: null,
+    status: 'draft',
   });
+  const [formSubmitting, setFormSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let isMounted = true;
+    setLoading(true);
+    setError(null);
+
+    fetchAdminTours()
+      .then((data) => {
+        if (!isMounted) return;
+        setTours(data);
+      })
+      .catch(() => {
+        if (!isMounted) return;
+        setError('Đã xảy ra lỗi. Vui lòng thử lại.');
+      })
+      .finally(() => {
+        if (!isMounted) return;
+        setLoading(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   const openDrawerForCreate = () => {
-    setEditingTour(null);
+    setEditingTourId(null);
+    setFormError(null);
     setFormData({
-      name: '',
-      location: '',
+      title: '',
       description: '',
-      duration: '',
-      price: 0,
+      itinerary: '',
       startDate: '',
       endDate: '',
-      image: 'https://images.unsplash.com/photo-1694614513690-25cfb8e764f7?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3w3Nzg4Nzd8MHwxfHNlYXJjaHwxfHxtZWRpdGF0aW9uJTIwbmF0dXJlJTIwZm9yZXN0fGVufDF8fHx8MTc2NTgxMTM5OHww&ixlib=rb-4.1.0&q=80&w=1080',
-      status: 'OPEN',
-      content: {
-        introduction: '',
-        schedule: '',
-        activities: '',
-        suitableFor: '',
-        notes: ''
-      }
+      price: null,
+      status: 'draft',
     });
     setIsDrawerOpen(true);
   };
 
-  const openDrawerForEdit = (tour: Tour) => {
-    setEditingTour(tour);
-    setFormData(tour);
+  const openDrawerForEdit = async (tour: AdminTourListItem) => {
+    setEditingTourId(tour.id);
+    setFormError(null);
     setIsDrawerOpen(true);
+    try {
+      const detail = await fetchAdminTourDetail(tour.id);
+      setFormData(detail);
+    } catch {
+      setFormError('Không tải được chi tiết tour. Vui lòng thử lại.');
+    }
   };
 
-  const handleSave = () => {
-    if (editingTour) {
-      // Update existing tour
-      setTours(tours.map(t => t.id === editingTour.id ? { ...formData, id: editingTour.id } as Tour : t));
-    } else {
-      // Create new tour
-      const newTour: Tour = {
-        ...formData,
-        id: `tour-${Date.now()}`
-      } as Tour;
-      setTours([...tours, newTour]);
+  const handleSave = async () => {
+    if (
+      !formData.title.trim() ||
+      !formData.description.trim() ||
+      !formData.itinerary.trim() ||
+      !formData.startDate ||
+      !formData.endDate
+    ) {
+      setFormError('Vui lòng điền đầy đủ thông tin bắt buộc.');
+      return;
     }
-    setIsDrawerOpen(false);
+
+    setFormSubmitting(true);
+    setFormError(null);
+    try {
+      if (editingTourId) {
+        await updateAdminTour(editingTourId, formData);
+      } else {
+        await createAdminTour(formData);
+      }
+
+      const refreshed = await fetchAdminTours();
+      setTours(refreshed);
+      setIsDrawerOpen(false);
+    } catch {
+      setFormError('Đã xảy ra lỗi. Vui lòng thử lại.');
+    } finally {
+      setFormSubmitting(false);
+    }
   };
 
   const formatDate = (dateStr: string) => {
@@ -159,81 +198,89 @@ export const TourManagement: React.FC<TourManagementProps> = ({ navigateToPage }
             {/* Tour Table */}
             <div className="bg-white rounded-xl shadow-sm overflow-hidden">
               <div className="overflow-x-auto">
-                <table className="w-full">
-                  <thead className="bg-gray-50">
-                    <tr>
-                      <th className="px-6 py-3 text-left text-xs text-gray-500 uppercase tracking-wider">
-                        Tên tour
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs text-gray-500 uppercase tracking-wider">
-                        Địa điểm
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs text-gray-500 uppercase tracking-wider">
-                        Thời gian
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs text-gray-500 uppercase tracking-wider">
-                        Giá
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs text-gray-500 uppercase tracking-wider">
-                        Trạng thái
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs text-gray-500 uppercase tracking-wider">
-                        Hành động
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="bg-white divide-y divide-gray-200">
-                    {tours.map((tour) => (
-                      <tr key={tour.id} className="hover:bg-gray-50">
-                        <td className="px-6 py-4">
-                          <div className="text-sm text-gray-900">{tour.name}</div>
-                        </td>
-                        <td className="px-6 py-4">
-                          <div className="text-sm text-gray-600">{tour.location}</div>
-                        </td>
-                        <td className="px-6 py-4 whitespace-nowrap">
-                          <div className="text-sm text-gray-600">
-                            {formatDate(tour.startDate)} - {formatDate(tour.endDate)}
-                          </div>
-                        </td>
-                        <td className="px-6 py-4 whitespace-nowrap">
-                          <div className="text-sm text-green-600">
-                            {tour.price.toLocaleString('vi-VN')}đ
-                          </div>
-                        </td>
-                        <td className="px-6 py-4 whitespace-nowrap">
-                          {tour.status === 'OPEN' ? (
-                            <span className="px-3 py-1 text-xs bg-green-100 text-green-700 rounded-full">
-                              OPEN
-                            </span>
-                          ) : (
-                            <span className="px-3 py-1 text-xs bg-gray-100 text-gray-700 rounded-full">
-                              CLOSED
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-6 py-4 whitespace-nowrap">
-                          <div className="flex items-center gap-2">
-                            <button
-                              onClick={() => openDrawerForEdit(tour)}
-                              className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
-                              title="Chỉnh sửa"
-                            >
-                              <Edit className="w-4 h-4" />
-                            </button>
-                            <button
-                              className="p-2 text-gray-600 hover:bg-gray-50 rounded-lg transition-colors"
-                              title="Xem chi tiết"
-                            >
-                              <Eye className="w-4 h-4" />
-                            </button>
-                          </div>
-                        </td>
+                {loading && (
+                  <div className="p-6 text-center text-gray-600">Đang tải danh sách tour...</div>
+                )}
+                {!loading && error && (
+                  <div className="p-6 text-center text-red-600">{error}</div>
+                )}
+                {!loading && !error && (
+                  <table className="w-full">
+                    <thead className="bg-gray-50">
+                      <tr>
+                        <th className="px-6 py-3 text-left text-xs text-gray-500 uppercase tracking-wider">
+                          Tên tour
+                        </th>
+                        <th className="px-6 py-3 text-left text-xs text-gray-500 uppercase tracking-wider">
+                          Thời gian
+                        </th>
+                        <th className="px-6 py-3 text-left text-xs text-gray-500 uppercase tracking-wider">
+                          Giá
+                        </th>
+                        <th className="px-6 py-3 text-left text-xs text-gray-500 uppercase tracking-wider">
+                          Trạng thái
+                        </th>
+                        <th className="px-6 py-3 text-left text-xs text-gray-500 uppercase tracking-wider">
+                          Hành động
+                        </th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="bg-white divide-y divide-gray-200">
+                      {tours.map((tour) => (
+                        <tr key={tour.id} className="hover:bg-gray-50">
+                          <td className="px-6 py-4">
+                            <div className="text-sm text-gray-900">{tour.title}</div>
+                          </td>
+                          <td className="px-6 py-4 whitespace-nowrap">
+                            <div className="text-sm text-gray-600">
+                              {formatDate(tour.startDate)} - {formatDate(tour.endDate)}
+                            </div>
+                          </td>
+                          <td className="px-6 py-4 whitespace-nowrap">
+                            <div className="text-sm text-green-600">
+                              {typeof tour.price === 'number'
+                                ? tour.price.toLocaleString('vi-VN') + 'đ'
+                                : '-'}
+                            </div>
+                          </td>
+                          <td className="px-6 py-4 whitespace-nowrap">
+                            {tour.status === 'open' ? (
+                              <span className="px-3 py-1 text-xs bg-green-100 text-green-700 rounded-full">
+                                OPEN
+                              </span>
+                            ) : (
+                              <span className="px-3 py-1 text-xs bg-gray-100 text-gray-700 rounded-full">
+                                {tour.status.toUpperCase()}
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-6 py-4 whitespace-nowrap">
+                            <div className="flex items-center gap-2">
+                              <button
+                                onClick={() => openDrawerForEdit(tour)}
+                                className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                                title="Chỉnh sửa"
+                              >
+                                <Edit className="w-4 h-4" />
+                              </button>
+                              <button
+                                className="p-2 text-gray-600 hover:bg-gray-50 rounded-lg transition-colors"
+                                title="Xem chi tiết"
+                                onClick={() => openDrawerForEdit(tour)}
+                              >
+                                <Eye className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
               </div>
+              {!loading && !error && tours.length === 0 && (
+                <div className="p-6 text-center text-gray-600">Chưa có tour nào.</div>
+              )}
             </div>
           </div>
         </div>
@@ -245,7 +292,7 @@ export const TourManagement: React.FC<TourManagementProps> = ({ navigateToPage }
           <div className="w-full max-w-2xl bg-white h-full overflow-y-auto">
             <div className="sticky top-0 bg-white border-b border-gray-200 px-6 py-4 flex items-center justify-between">
               <h3 className="text-xl text-gray-900">
-                {editingTour ? 'Chỉnh sửa tour' : 'Tạo tour mới'}
+                {editingTourId ? 'Chỉnh sửa tour' : 'Tạo tour mới'}
               </h3>
               <button
                 onClick={() => setIsDrawerOpen(false)}
@@ -261,26 +308,15 @@ export const TourManagement: React.FC<TourManagementProps> = ({ navigateToPage }
                 <label className="block text-gray-700 mb-2">Tên tour</label>
                 <input
                   type="text"
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                  value={formData.title}
+                  onChange={(e) => setFormData({ ...formData, title: e.target.value })}
                   className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500"
                   placeholder="Nhập tên tour"
                 />
               </div>
 
               <div>
-                <label className="block text-gray-700 mb-2">Địa điểm</label>
-                <input
-                  type="text"
-                  value={formData.location}
-                  onChange={(e) => setFormData({ ...formData, location: e.target.value })}
-                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500"
-                  placeholder="Nhập địa điểm"
-                />
-              </div>
-
-              <div>
-                <label className="block text-gray-700 mb-2">Mô tả ngắn</label>
+                <label className="block text-gray-700 mb-2">Mô tả</label>
                 <textarea
                   value={formData.description}
                   onChange={(e) => setFormData({ ...formData, description: e.target.value })}
@@ -292,22 +328,16 @@ export const TourManagement: React.FC<TourManagementProps> = ({ navigateToPage }
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-gray-700 mb-2">Thời lượng</label>
-                  <input
-                    type="text"
-                    value={formData.duration}
-                    onChange={(e) => setFormData({ ...formData, duration: e.target.value })}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500"
-                    placeholder="VD: 5 ngày 4 đêm"
-                  />
-                </div>
-
-                <div>
                   <label className="block text-gray-700 mb-2">Giá (VNĐ)</label>
                   <input
                     type="number"
-                    value={formData.price}
-                    onChange={(e) => setFormData({ ...formData, price: parseInt(e.target.value) })}
+                    value={formData.price ?? ''}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        price: e.target.value ? parseInt(e.target.value, 10) : null,
+                      })
+                    }
                     className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500"
                   />
                 </div>
@@ -339,11 +369,17 @@ export const TourManagement: React.FC<TourManagementProps> = ({ navigateToPage }
                 <label className="block text-gray-700 mb-2">Trạng thái</label>
                 <select
                   value={formData.status}
-                  onChange={(e) => setFormData({ ...formData, status: e.target.value as 'OPEN' | 'CLOSED' })}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      status: e.target.value as 'draft' | 'open' | 'closed',
+                    })
+                  }
                   className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500"
                 >
-                  <option value="OPEN">OPEN - Đang mở đăng ký</option>
-                  <option value="CLOSED">CLOSED - Đã đóng</option>
+                  <option value="draft">DRAFT - Nháp</option>
+                  <option value="open">OPEN - Đang mở đăng ký</option>
+                  <option value="closed">CLOSED - Đã đóng</option>
                 </select>
               </div>
 
@@ -355,11 +391,8 @@ export const TourManagement: React.FC<TourManagementProps> = ({ navigateToPage }
                   <div>
                     <label className="block text-gray-700 mb-2">Giới thiệu</label>
                     <textarea
-                      value={formData.content?.introduction}
-                      onChange={(e) => setFormData({ 
-                        ...formData, 
-                        content: { ...formData.content!, introduction: e.target.value }
-                      })}
+                      value={formData.description}
+                      onChange={(e) => setFormData({ ...formData, description: e.target.value })}
                       rows={4}
                       className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500"
                     />
@@ -368,64 +401,31 @@ export const TourManagement: React.FC<TourManagementProps> = ({ navigateToPage }
                   <div>
                     <label className="block text-gray-700 mb-2">Lịch trình</label>
                     <textarea
-                      value={formData.content?.schedule}
-                      onChange={(e) => setFormData({ 
-                        ...formData, 
-                        content: { ...formData.content!, schedule: e.target.value }
-                      })}
+                      value={formData.itinerary}
+                      onChange={(e) => setFormData({ ...formData, itinerary: e.target.value })}
                       rows={4}
-                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-gray-700 mb-2">Hoạt động</label>
-                    <textarea
-                      value={formData.content?.activities}
-                      onChange={(e) => setFormData({ 
-                        ...formData, 
-                        content: { ...formData.content!, activities: e.target.value }
-                      })}
-                      rows={4}
-                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-gray-700 mb-2">Đối tượng phù h��p</label>
-                    <textarea
-                      value={formData.content?.suitableFor}
-                      onChange={(e) => setFormData({ 
-                        ...formData, 
-                        content: { ...formData.content!, suitableFor: e.target.value }
-                      })}
-                      rows={3}
-                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-gray-700 mb-2">Lưu ý</label>
-                    <textarea
-                      value={formData.content?.notes}
-                      onChange={(e) => setFormData({ 
-                        ...formData, 
-                        content: { ...formData.content!, notes: e.target.value }
-                      })}
-                      rows={3}
                       className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500"
                     />
                   </div>
                 </div>
               </div>
 
+              {formError && (
+                <div className="text-sm text-red-600">{formError}</div>
+              )}
+
               {/* Actions */}
               <div className="flex gap-3 pt-6 border-t">
                 <button
                   onClick={handleSave}
-                  className="flex-1 bg-green-600 hover:bg-green-700 text-white py-3 rounded-lg transition-colors"
+                  disabled={formSubmitting}
+                  className="flex-1 bg-green-600 hover:bg-green-700 disabled:bg-gray-300 disabled:text-gray-500 text-white py-3 rounded-lg transition-colors"
                 >
-                  {editingTour ? 'Cập nhật' : 'Tạo mới'}
+                  {formSubmitting
+                    ? 'Đang lưu...'
+                    : editingTourId
+                    ? 'Cập nhật'
+                    : 'Tạo mới'}
                 </button>
                 <button
                   onClick={() => setIsDrawerOpen(false)}

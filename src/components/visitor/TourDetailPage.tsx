@@ -1,8 +1,8 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Header } from '../Header';
 import { Footer } from '../Footer';
 import { MapPin, Calendar, Clock, DollarSign, Users, ArrowLeft } from 'lucide-react';
-import { tours } from '../../data/mockData';
+import { fetchPublicTourDetail, PublicTourDetail } from '../../services/api/tours';
 
 interface TourDetailPageProps {
   tourId: string;
@@ -12,24 +12,39 @@ interface TourDetailPageProps {
 }
 
 export const TourDetailPage: React.FC<TourDetailPageProps> = ({ tourId, navigateToPage, isAdmin, onAdminClick }) => {
-  const tour = tours.find(t => t.id === tourId);
+  const [tour, setTour] = useState<PublicTourDetail | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  if (!tour) {
-    return (
-      <div className="min-h-screen bg-gray-50">
-        <Header navigateToPage={navigateToPage} isAdmin={isAdmin} onAdminClick={onAdminClick} />
-        <div className="max-w-7xl mx-auto px-4 py-16 text-center">
-          <p className="text-gray-600">Tour không tồn tại</p>
-          <button
-            onClick={() => navigateToPage('tour-list')}
-            className="mt-4 text-green-600 hover:text-green-700"
-          >
-            Quay lại danh sách tour
-          </button>
-        </div>
-      </div>
-    );
-  }
+  useEffect(() => {
+    if (!tourId) return;
+    let isMounted = true;
+    setLoading(true);
+    setError(null);
+    setTour(null);
+
+    fetchPublicTourDetail(tourId)
+      .then((data) => {
+        if (!isMounted) return;
+        setTour(data);
+      })
+      .catch((e: any) => {
+        if (!isMounted) return;
+        if (e?.code === 'TOUR_NOT_FOUND') {
+          setError('TOUR_NOT_FOUND');
+        } else {
+          setError('GENERIC');
+        }
+      })
+      .finally(() => {
+        if (!isMounted) return;
+        setLoading(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [tourId]);
 
   const formatDate = (dateStr: string) => {
     const date = new Date(dateStr);
@@ -40,14 +55,21 @@ export const TourDetailPage: React.FC<TourDetailPageProps> = ({ tourId, navigate
     <div className="min-h-screen bg-gray-50">
       <Header navigateToPage={navigateToPage} isAdmin={isAdmin} onAdminClick={onAdminClick} />
 
-      {/* Hero Image */}
-      <div className="relative h-[400px] overflow-hidden">
-        <img
-          src={tour.image}
-          alt={tour.name}
-          className="w-full h-full object-cover"
-        />
-        <div className="absolute inset-0 bg-black bg-opacity-30" />
+      {/* Hero / states */}
+      <div className="relative h-[400px] overflow-hidden bg-gray-200 flex items-center justify-center">
+        {tour && (
+          <>
+            <img
+              src={tour.image}
+              alt={tour.name}
+              className="w-full h-full object-cover"
+            />
+            <div className="absolute inset-0 bg-black bg-opacity-30" />
+          </>
+        )}
+        {loading && !tour && (
+          <div className="text-white text-lg">Đang tải thông tin tour...</div>
+        )}
       </div>
 
       <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 -mt-16 relative z-10 pb-16">
@@ -60,6 +82,43 @@ export const TourDetailPage: React.FC<TourDetailPageProps> = ({ tourId, navigate
           Quay lại danh sách tour
         </button>
 
+        {/* Error / not found */}
+        {!loading && !tour && error === 'TOUR_NOT_FOUND' && (
+          <div className="bg-white rounded-xl shadow-lg p-8 mb-8 text-center">
+            <p className="text-gray-700 mb-4">Không tìm thấy tour.</p>
+            <button
+              onClick={() => navigateToPage('tour-list')}
+              className="mt-2 text-green-600 hover:text-green-700"
+            >
+              Quay lại danh sách tour
+            </button>
+          </div>
+        )}
+
+        {!loading && !tour && error === 'GENERIC' && (
+          <div className="bg-white rounded-xl shadow-lg p-8 mb-8 text-center">
+            <p className="text-gray-700 mb-4">Đã xảy ra lỗi. Vui lòng thử lại.</p>
+            <button
+              onClick={() => navigateToPage('tour-list')}
+              className="mt-2 text-green-600 hover:text-green-700"
+            >
+              Quay lại danh sách tour
+            </button>
+          </div>
+        )}
+
+        {/* Loading skeleton */}
+        {loading && (
+          <div className="bg-white rounded-xl shadow-lg p-8 mb-8 animate-pulse">
+            <div className="h-6 bg-gray-200 rounded w-1/3 mb-4" />
+            <div className="h-4 bg-gray-200 rounded w-1/4 mb-2" />
+            <div className="h-4 bg-gray-200 rounded w-1/2 mb-2" />
+            <div className="h-10 bg-gray-200 rounded w-full mt-4" />
+          </div>
+        )}
+
+        {tour && (
+        <>
         {/* Tour Overview Card */}
         <div className="bg-white rounded-xl shadow-lg p-8 mb-8">
           <div className="flex items-start justify-between mb-6">
@@ -73,7 +132,7 @@ export const TourDetailPage: React.FC<TourDetailPageProps> = ({ tourId, navigate
               </div>
             </div>
             <div>
-              {tour.status === 'OPEN' ? (
+              {tour.status === 'open' ? (
                 <span className="px-4 py-2 bg-green-100 text-green-700 rounded-lg">
                   Đang mở đăng ký
                 </span>
@@ -134,14 +193,14 @@ export const TourDetailPage: React.FC<TourDetailPageProps> = ({ tourId, navigate
           <div className="mt-6">
             <button
               onClick={() => navigateToPage('registration', tour.id)}
-              disabled={tour.status === 'CLOSED'}
+              disabled={tour.status !== 'open'}
               className={`w-full md:w-auto px-8 py-3 rounded-lg transition-colors ${
-                tour.status === 'OPEN'
+                tour.status === 'open'
                   ? 'bg-green-600 hover:bg-green-700 text-white'
                   : 'bg-gray-300 text-gray-500 cursor-not-allowed'
               }`}
             >
-              {tour.status === 'OPEN' ? 'Đăng ký tham gia tour' : 'Tour đã đóng đăng ký'}
+              {tour.status === 'open' ? 'Đăng ký tham gia tour' : 'Tour đã đóng đăng ký'}
             </button>
           </div>
         </div>
@@ -152,7 +211,7 @@ export const TourDetailPage: React.FC<TourDetailPageProps> = ({ tourId, navigate
           <div className="bg-white rounded-xl shadow-sm p-6">
             <h2 className="text-2xl text-gray-900 mb-4">Giới thiệu</h2>
             <p className="text-gray-600 leading-relaxed whitespace-pre-line">
-              {tour.content.introduction}
+              {tour.description}
             </p>
           </div>
 
@@ -160,32 +219,8 @@ export const TourDetailPage: React.FC<TourDetailPageProps> = ({ tourId, navigate
           <div className="bg-white rounded-xl shadow-sm p-6">
             <h2 className="text-2xl text-gray-900 mb-4">Lịch trình</h2>
             <div className="text-gray-600 leading-relaxed whitespace-pre-line">
-              {tour.content.schedule}
+              {tour.itinerary}
             </div>
-          </div>
-
-          {/* Hoạt động */}
-          <div className="bg-white rounded-xl shadow-sm p-6">
-            <h2 className="text-2xl text-gray-900 mb-4">Hoạt động</h2>
-            <div className="text-gray-600 leading-relaxed whitespace-pre-line">
-              {tour.content.activities}
-            </div>
-          </div>
-
-          {/* Đối tượng phù hợp */}
-          <div className="bg-white rounded-xl shadow-sm p-6">
-            <h2 className="text-2xl text-gray-900 mb-4">Đối tượng phù hợp</h2>
-            <p className="text-gray-600 leading-relaxed">
-              {tour.content.suitableFor}
-            </p>
-          </div>
-
-          {/* Lưu ý */}
-          <div className="bg-white rounded-xl shadow-sm p-6">
-            <h2 className="text-2xl text-gray-900 mb-4">Lưu ý</h2>
-            <p className="text-gray-600 leading-relaxed">
-              {tour.content.notes}
-            </p>
           </div>
         </div>
 
@@ -196,16 +231,18 @@ export const TourDetailPage: React.FC<TourDetailPageProps> = ({ tourId, navigate
           </p>
           <button
             onClick={() => navigateToPage('registration', tour.id)}
-            disabled={tour.status === 'CLOSED'}
+            disabled={tour.status !== 'open'}
             className={`px-8 py-3 rounded-lg transition-colors ${
-              tour.status === 'OPEN'
+              tour.status === 'open'
                 ? 'bg-green-600 hover:bg-green-700 text-white'
                 : 'bg-gray-300 text-gray-500 cursor-not-allowed'
             }`}
           >
-            {tour.status === 'OPEN' ? 'Đăng ký ngay' : 'Tour đã đóng đăng ký'}
+            {tour.status === 'open' ? 'Đăng ký ngay' : 'Tour đã đóng đăng ký'}
           </button>
         </div>
+        </>
+        )}
       </div>
 
       <Footer />

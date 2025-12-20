@@ -2,8 +2,8 @@ import React from 'react';
 import { Header } from '../Header';
 import { Footer } from '../Footer';
 import { Heart, Users, Shield, Sparkles, ArrowRight } from 'lucide-react';
-import { tours } from '../../data/mockData';
-import exampleImage from 'figma:asset/f5da0583bf4c2fdb6404b9b3bb242a6baa521f20.png';
+import { useEffect, useState } from 'react';
+import { fetchPublicTours, PublicTourSummary } from '../../services/api/tours';
 
 interface LandingPageProps {
   navigateToPage: (page: any, tourId?: string) => void;
@@ -12,7 +12,34 @@ interface LandingPageProps {
 }
 
 export const LandingPage: React.FC<LandingPageProps> = ({ navigateToPage, isAdmin, onAdminClick }) => {
-  const featuredTours = tours.filter(t => t.status === 'OPEN').slice(0, 3);
+  const [tours, setTours] = useState<PublicTourSummary[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let isMounted = true;
+    setLoading(true);
+    setError(null);
+    fetchPublicTours()
+      .then((data) => {
+        if (!isMounted) return;
+        setTours(data.filter((t) => t.status === 'open'));
+      })
+      .catch(() => {
+        if (!isMounted) return;
+        setError('Đã xảy ra lỗi. Vui lòng thử lại.');
+      })
+      .finally(() => {
+        if (!isMounted) return;
+        setLoading(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  const featuredTours = tours.slice(0, 3);
 
   return (
     <div className="min-h-screen bg-white">
@@ -63,7 +90,22 @@ export const LandingPage: React.FC<LandingPageProps> = ({ navigateToPage, isAdmi
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-            {featuredTours.map((tour) => (
+            {loading &&
+              Array.from({ length: 3 }).map((_, idx) => (
+                <div
+                  key={idx}
+                  className="bg-white rounded-xl shadow-md overflow-hidden animate-pulse h-72"
+                >
+                  <div className="h-40 bg-gray-200" />
+                  <div className="p-6 space-y-3">
+                    <div className="h-4 bg-gray-200 rounded w-3/4" />
+                    <div className="h-3 bg-gray-200 rounded w-full" />
+                    <div className="h-3 bg-gray-200 rounded w-1/2" />
+                  </div>
+                </div>
+              ))}
+
+            {!loading && !error && featuredTours.map((tour) => (
               <div
                 key={tour.id}
                 className="bg-white rounded-xl shadow-md hover:shadow-xl transition-shadow overflow-hidden"
@@ -83,10 +125,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({ navigateToPage, isAdmi
                     {tour.description}
                   </p>
                   <div className="flex items-center justify-between text-sm text-gray-500 mb-4">
-                    <span>{tour.duration}</span>
-                    <span className="text-green-600">
-                      {tour.price.toLocaleString('vi-VN')}đ
+                    <span>
+                      {tour.startDate} - {tour.endDate}
                     </span>
+                    {typeof tour.price === 'number' && (
+                      <span className="text-green-600">
+                        {tour.price.toLocaleString('vi-VN')}đ
+                      </span>
+                    )}
                   </div>
                   <button
                     onClick={() => navigateToPage('tour-detail', tour.id)}
@@ -98,6 +144,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({ navigateToPage, isAdmi
               </div>
             ))}
           </div>
+
+          {!loading && !error && featuredTours.length === 0 && (
+            <div className="text-center text-gray-600 mt-4">
+              Hiện chưa có tour đang mở.
+            </div>
+          )}
+
+          {!loading && error && (
+            <div className="text-center text-red-600 mt-4">
+              {error}
+            </div>
+          )}
 
           <div className="text-center mt-8">
             <button

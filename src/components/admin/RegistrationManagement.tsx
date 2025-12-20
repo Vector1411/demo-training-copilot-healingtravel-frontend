@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { 
   LayoutDashboard, 
   MapPin, 
@@ -10,16 +10,22 @@ import {
   User,
   Users as UsersIcon
 } from 'lucide-react';
-import { registrations as initialRegistrations } from '../../data/mockData';
-import { Registration } from '../../App';
+import {
+  fetchAdminRegistrations,
+  updateAdminRegistrationStatus,
+  AdminRegistrationItem,
+  AdminRegistrationStatus,
+} from '../../services/api/adminRegistrations';
 
 interface RegistrationManagementProps {
   navigateToPage: (page: any) => void;
 }
 
 export const RegistrationManagement: React.FC<RegistrationManagementProps> = ({ navigateToPage }) => {
-  const [registrations, setRegistrations] = useState(initialRegistrations);
-  const [selectedRegistration, setSelectedRegistration] = useState<Registration | null>(null);
+  const [registrations, setRegistrations] = useState<AdminRegistrationItem[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [selectedRegistration, setSelectedRegistration] = useState<AdminRegistrationItem | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   
   // Filters
@@ -27,17 +33,49 @@ export const RegistrationManagement: React.FC<RegistrationManagementProps> = ({ 
   const [filterTour, setFilterTour] = useState('all');
   const [filterStatus, setFilterStatus] = useState('all');
 
-  const uniqueTours = Array.from(new Set(registrations.map(r => r.tourName)));
+  useEffect(() => {
+    let isMounted = true;
+    setLoading(true);
+    setError(null);
 
-  const filteredRegistrations = registrations.filter(reg => {
-    const matchesSearch = 
-      reg.fullName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      reg.phone.includes(searchQuery);
-    const matchesTour = filterTour === 'all' || reg.tourName === filterTour;
-    const matchesStatus = filterStatus === 'all' || reg.status === filterStatus;
+    fetchAdminRegistrations()
+      .then((data) => {
+        if (!isMounted) return;
+        setRegistrations(data);
+      })
+      .catch(() => {
+        if (!isMounted) return;
+        setError('Đã xảy ra lỗi. Vui lòng thử lại.');
+      })
+      .finally(() => {
+        if (!isMounted) return;
+        setLoading(false);
+      });
 
-    return matchesSearch && matchesTour && matchesStatus;
-  });
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  const uniqueTours = useMemo(
+    () => Array.from(new Set(registrations.map((r) => r.tourName))),
+    [registrations],
+  );
+
+  const filteredRegistrations = useMemo(() => {
+    return registrations.filter((reg) => {
+      const query = searchQuery.trim().toLowerCase();
+      const matchesSearch =
+        !query ||
+        reg.fullName.toLowerCase().includes(query) ||
+        reg.phone.includes(query) ||
+        (reg.email ?? '').toLowerCase().includes(query);
+      const matchesTour = filterTour === 'all' || reg.tourName === filterTour;
+      const matchesStatus = filterStatus === 'all' || reg.status === filterStatus;
+
+      return matchesSearch && matchesTour && matchesStatus;
+    });
+  }, [registrations, searchQuery, filterTour, filterStatus]);
 
   const clearFilters = () => {
     setSearchQuery('');
@@ -45,18 +83,26 @@ export const RegistrationManagement: React.FC<RegistrationManagementProps> = ({ 
     setFilterStatus('all');
   };
 
-  const openDetailDrawer = (registration: Registration) => {
+  const openDetailDrawer = (registration: AdminRegistrationItem) => {
     setSelectedRegistration(registration);
     setIsDrawerOpen(true);
   };
 
-  const toggleContactStatus = () => {
-    if (selectedRegistration) {
-      const newStatus = selectedRegistration.status === 'pending' ? 'contacted' : 'pending';
-      setRegistrations(registrations.map(r => 
-        r.id === selectedRegistration.id ? { ...r, status: newStatus } : r
-      ));
+  const toggleContactStatus = async () => {
+    if (!selectedRegistration) return;
+
+    const newStatus: AdminRegistrationStatus =
+      selectedRegistration.status === 'pending' ? 'contacted' : 'pending';
+
+    try {
+      await updateAdminRegistrationStatus(selectedRegistration.id, newStatus);
+      setRegistrations((prev) =>
+        prev.map((r) => (r.id === selectedRegistration.id ? { ...r, status: newStatus } : r)),
+      );
       setSelectedRegistration({ ...selectedRegistration, status: newStatus });
+    } catch {
+      // Nếu cần chi tiết hơn sẽ map errorCode sau
+      alert('Đã xảy ra lỗi. Vui lòng thử lại.');
     }
   };
 
@@ -182,7 +228,14 @@ export const RegistrationManagement: React.FC<RegistrationManagementProps> = ({ 
             {/* Registration Table */}
             <div className="bg-white rounded-xl shadow-sm overflow-hidden">
               <div className="overflow-x-auto">
-                <table className="w-full">
+                {loading && (
+                  <div className="p-6 text-center text-gray-600">Đang tải danh sách đăng ký...</div>
+                )}
+                {!loading && error && (
+                  <div className="p-6 text-center text-red-600">{error}</div>
+                )}
+                {!loading && !error && (
+                  <table className="w-full">
                   <thead className="bg-gray-50">
                     <tr>
                       <th className="px-6 py-3 text-left text-xs text-gray-500 uppercase tracking-wider">
@@ -231,13 +284,13 @@ export const RegistrationManagement: React.FC<RegistrationManagementProps> = ({ 
                         <td className="px-6 py-4 whitespace-nowrap">
                           <div className="flex items-center gap-1 text-sm text-gray-600">
                             <UsersIcon className="w-4 h-4" />
-                            {reg.participants}
+                            1
                           </div>
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap">
                           <div className="flex items-center gap-1 text-sm text-gray-600">
                             <Calendar className="w-4 h-4" />
-                            {formatDate(reg.date)}
+                            {formatDate(reg.createdAt)}
                           </div>
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap">
@@ -263,9 +316,9 @@ export const RegistrationManagement: React.FC<RegistrationManagementProps> = ({ 
                     ))}
                   </tbody>
                 </table>
+                )}
               </div>
-
-              {filteredRegistrations.length === 0 && (
+              {!loading && !error && filteredRegistrations.length === 0 && (
                 <div className="text-center py-12">
                   <p className="text-gray-600">Không tìm thấy đăng ký nào</p>
                 </div>
@@ -343,7 +396,7 @@ export const RegistrationManagement: React.FC<RegistrationManagementProps> = ({ 
                     <UsersIcon className="w-5 h-5 text-gray-400 mt-0.5" />
                     <div>
                       <p className="text-sm text-gray-500">Số người tham gia</p>
-                      <p className="text-gray-900">{selectedRegistration.participants} người</p>
+                      <p className="text-gray-900">1 người</p>
                     </div>
                   </div>
 
@@ -351,7 +404,7 @@ export const RegistrationManagement: React.FC<RegistrationManagementProps> = ({ 
                     <Calendar className="w-5 h-5 text-gray-400 mt-0.5" />
                     <div>
                       <p className="text-sm text-gray-500">Ngày đăng ký</p>
-                      <p className="text-gray-900">{formatDate(selectedRegistration.date)}</p>
+                      <p className="text-gray-900">{formatDate(selectedRegistration.createdAt)}</p>
                     </div>
                   </div>
                 </div>
@@ -372,11 +425,11 @@ export const RegistrationManagement: React.FC<RegistrationManagementProps> = ({ 
               </div>
 
               {/* Notes */}
-              {selectedRegistration.notes && (
+              {selectedRegistration.note && (
                 <div className="border-t pt-6">
                   <h4 className="text-lg text-gray-900 mb-4">Ghi chú từ khách hàng</h4>
                   <div className="bg-gray-50 border border-gray-200 rounded-lg p-4">
-                    <p className="text-gray-700">{selectedRegistration.notes}</p>
+                    <p className="text-gray-700">{selectedRegistration.note}</p>
                   </div>
                 </div>
               )}

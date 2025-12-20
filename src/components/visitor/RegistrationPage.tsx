@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { Header } from '../Header';
 import { Footer } from '../Footer';
 import { MapPin, Calendar, DollarSign, CheckCircle, ArrowLeft } from 'lucide-react';
-import { tours } from '../../data/mockData';
+import { fetchPublicTourDetail, PublicTourDetail } from '../../services/api/tours';
+import { apiPost, NormalizedApiError } from '../../services/api/http';
 
 interface RegistrationPageProps {
   tourId: string;
@@ -12,38 +13,54 @@ interface RegistrationPageProps {
 }
 
 export const RegistrationPage: React.FC<RegistrationPageProps> = ({ tourId, navigateToPage, isAdmin, onAdminClick }) => {
-  const tour = tours.find(t => t.id === tourId);
+  const [tour, setTour] = useState<PublicTourDetail | null>(null);
+  const [loadingTour, setLoadingTour] = useState(false);
+  const [tourError, setTourError] = useState<string | null>(null);
   const [isSubmitted, setIsSubmitted] = useState(false);
-  
+
   const [formData, setFormData] = useState({
     fullName: '',
     phone: '',
-    participants: 1,
-    notes: ''
+    email: '',
+    note: '',
   });
 
   const [errors, setErrors] = useState({
     fullName: '',
     phone: '',
-    participants: ''
+    email: '',
   });
 
-  if (!tour) {
-    return (
-      <div className="min-h-screen bg-gray-50">
-        <Header navigateToPage={navigateToPage} isAdmin={isAdmin} onAdminClick={onAdminClick} />
-        <div className="max-w-7xl mx-auto px-4 py-16 text-center">
-          <p className="text-gray-600">Tour không tồn tại</p>
-          <button
-            onClick={() => navigateToPage('tour-list')}
-            className="mt-4 text-green-600 hover:text-green-700"
-          >
-            Quay lại danh sách tour
-          </button>
-        </div>
-      </div>
-    );
-  }
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (!tourId) return;
+    let isMounted = true;
+    setLoadingTour(true);
+    setTourError(null);
+    fetchPublicTourDetail(tourId)
+      .then((data) => {
+        if (!isMounted) return;
+        setTour(data);
+      })
+      .catch((e: any) => {
+        if (!isMounted) return;
+        if (e?.code === 'TOUR_NOT_FOUND') {
+          setTourError('TOUR_NOT_FOUND');
+        } else {
+          setTourError('GENERIC');
+        }
+      })
+      .finally(() => {
+        if (!isMounted) return;
+        setLoadingTour(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [tourId]);
 
   const formatDate = (dateStr: string) => {
     const date = new Date(dateStr);
@@ -52,44 +69,75 @@ export const RegistrationPage: React.FC<RegistrationPageProps> = ({ tourId, navi
 
   const validateForm = () => {
     let isValid = true;
-    const newErrors = { fullName: '', phone: '', participants: '' };
+    const newErrors = { fullName: '', phone: '', email: '' };
 
     if (!formData.fullName.trim()) {
       newErrors.fullName = 'Vui lòng nhập họ và tên';
       isValid = false;
     }
 
-    if (!formData.phone.trim()) {
+    const phoneTrimmed = formData.phone.trim();
+    if (!phoneTrimmed) {
       newErrors.phone = 'Vui lòng nhập số điện thoại';
       isValid = false;
-    } else if (!/^[0-9]{10}$/.test(formData.phone.replace(/\s/g, ''))) {
+    } else if (!/^(0|\+84)(\d{9})$/.test(phoneTrimmed.replace(/\s/g, ''))) {
       newErrors.phone = 'Số điện thoại không hợp lệ';
       isValid = false;
     }
 
-    if (formData.participants < 1) {
-      newErrors.participants = 'Số người tham gia phải lớn hơn 0';
-      isValid = false;
+    if (formData.email.trim()) {
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      if (!emailRegex.test(formData.email.trim())) {
+        newErrors.email = 'Email không hợp lệ';
+        isValid = false;
+      }
     }
 
     setErrors(newErrors);
     return isValid;
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    
+    if (!tour) return;
     if (validateForm()) {
-      // In a real app, this would send data to the backend
-      console.log('Registration submitted:', { ...formData, tourId });
-      setIsSubmitted(true);
-      window.scrollTo(0, 0);
+      setSubmitting(true);
+      setSubmitError(null);
+      try {
+        const payload: any = {
+          tourId,
+          fullName: formData.fullName.trim(),
+          phone: formData.phone.trim(),
+        };
+        if (formData.email.trim()) {
+          payload.email = formData.email.trim();
+        }
+        if (formData.note.trim()) {
+          payload.note = formData.note.trim();
+        }
+
+        await apiPost<null>('/registrations', payload);
+        setIsSubmitted(true);
+        window.scrollTo(0, 0);
+      } catch (err) {
+        const e = err as NormalizedApiError;
+        if (e.code === 'TOUR_CLOSED') {
+          setSubmitError('Tour đã đóng. Vui lòng chọn tour khác.');
+        } else if (e.code === 'INVALID_INPUT') {
+          setSubmitError('Dữ liệu không hợp lệ. Vui lòng kiểm tra lại.');
+        } else if (e.code === 'REGISTRATION_FAILED') {
+          setSubmitError('Đăng ký thất bại. Vui lòng thử lại.');
+        } else {
+          setSubmitError('Đã xảy ra lỗi. Vui lòng thử lại.');
+        }
+      } finally {
+        setSubmitting(false);
+      }
     }
   };
 
   const handleInputChange = (field: string, value: any) => {
     setFormData(prev => ({ ...prev, [field]: value }));
-    // Clear error when user starts typing
     if (errors[field as keyof typeof errors]) {
       setErrors(prev => ({ ...prev, [field]: '' }));
     }
@@ -121,9 +169,11 @@ export const RegistrationPage: React.FC<RegistrationPageProps> = ({ tourId, navi
               <div className="space-y-2 text-gray-700">
                 <p><span className="text-gray-600">Họ và tên:</span> {formData.fullName}</p>
                 <p><span className="text-gray-600">Số điện thoại:</span> {formData.phone}</p>
-                <p><span className="text-gray-600">Số người:</span> {formData.participants}</p>
-                {formData.notes && (
-                  <p><span className="text-gray-600">Ghi chú:</span> {formData.notes}</p>
+                {formData.email && (
+                  <p><span className="text-gray-600">Email:</span> {formData.email}</p>
+                )}
+                {formData.note && (
+                  <p><span className="text-gray-600">Ghi chú:</span> {formData.note}</p>
                 )}
               </div>
             </div>
@@ -154,6 +204,30 @@ export const RegistrationPage: React.FC<RegistrationPageProps> = ({ tourId, navi
     <div className="min-h-screen bg-gray-50">
       <Header navigateToPage={navigateToPage} isAdmin={isAdmin} onAdminClick={onAdminClick} />
 
+      {tourError === 'TOUR_NOT_FOUND' && !loadingTour && !tour && (
+        <div className="max-w-7xl mx-auto px-4 py-16 text-center">
+          <p className="text-gray-600">Không tìm thấy tour.</p>
+          <button
+            onClick={() => navigateToPage('tour-list')}
+            className="mt-4 text-green-600 hover:text-green-700"
+          >
+            Quay lại danh sách tour
+          </button>
+        </div>
+      )}
+
+      {tourError === 'GENERIC' && !loadingTour && !tour && (
+        <div className="max-w-7xl mx-auto px-4 py-16 text-center">
+          <p className="text-gray-600">Đã xảy ra lỗi. Vui lòng thử lại.</p>
+          <button
+            onClick={() => navigateToPage('tour-list')}
+            className="mt-4 text-green-600 hover:text-green-700"
+          >
+            Quay lại danh sách tour
+          </button>
+        </div>
+      )}
+
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {/* Back Button */}
         <button
@@ -175,14 +249,18 @@ export const RegistrationPage: React.FC<RegistrationPageProps> = ({ tourId, navi
               <h2 className="text-xl text-gray-900 mb-4">Thông tin tour</h2>
               
               <div className="h-40 rounded-lg overflow-hidden mb-4">
-                <img
-                  src={tour.image}
-                  alt={tour.name}
-                  className="w-full h-full object-cover"
-                />
+                {tour ? (
+                  <img
+                    src={tour.image}
+                    alt={tour.name}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <div className="w-full h-full bg-gray-200 animate-pulse" />
+                )}
               </div>
 
-              <h3 className="text-gray-900 mb-4">{tour.name}</h3>
+              <h3 className="text-gray-900 mb-4">{tour?.name}</h3>
 
               <div className="space-y-3 text-sm">
                 <div className="flex items-start gap-2 text-gray-600">
@@ -193,14 +271,14 @@ export const RegistrationPage: React.FC<RegistrationPageProps> = ({ tourId, navi
                 <div className="flex items-start gap-2 text-gray-600">
                   <Calendar className="w-4 h-4 mt-0.5 flex-shrink-0" />
                   <span>
-                    {formatDate(tour.startDate)} - {formatDate(tour.endDate)}
+                    {tour && `${formatDate(tour.startDate)} - ${formatDate(tour.endDate)}`}
                   </span>
                 </div>
 
                 <div className="flex items-center gap-2 text-gray-600 pt-3 border-t border-gray-200">
                   <DollarSign className="w-4 h-4" />
                   <span className="text-green-600">
-                    {tour.price.toLocaleString('vi-VN')}đ/người
+                    {tour && typeof tour.price === 'number' && `${tour.price.toLocaleString('vi-VN')}đ/người`}
                   </span>
                 </div>
               </div>
@@ -251,26 +329,23 @@ export const RegistrationPage: React.FC<RegistrationPageProps> = ({ tourId, navi
                   )}
                 </div>
 
-                {/* Participants */}
+                {/* Email */}
                 <div>
                   <label className="block text-gray-700 mb-2">
-                    Số người tham gia <span className="text-red-500">*</span>
+                    Email (không bắt buộc)
                   </label>
                   <input
-                    type="number"
-                    min="1"
-                    value={formData.participants}
-                    onChange={(e) => handleInputChange('participants', parseInt(e.target.value) || 1)}
+                    type="email"
+                    value={formData.email}
+                    onChange={(e) => handleInputChange('email', e.target.value)}
                     className={`w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent ${
-                      errors.participants ? 'border-red-500' : 'border-gray-300'
+                      errors.email ? 'border-red-500' : 'border-gray-300'
                     }`}
+                    placeholder="Nhập email (nếu có)"
                   />
-                  {errors.participants && (
-                    <p className="mt-1 text-sm text-red-500">{errors.participants}</p>
+                  {errors.email && (
+                    <p className="mt-1 text-sm text-red-500">{errors.email}</p>
                   )}
-                  <p className="mt-1 text-sm text-gray-500">
-                    Tổng chi phí: {(tour.price * formData.participants).toLocaleString('vi-VN')}đ
-                  </p>
                 </div>
 
                 {/* Notes */}
@@ -279,21 +354,28 @@ export const RegistrationPage: React.FC<RegistrationPageProps> = ({ tourId, navi
                     Ghi chú (không bắt buộc)
                   </label>
                   <textarea
-                    value={formData.notes}
-                    onChange={(e) => handleInputChange('notes', e.target.value)}
+                    value={formData.note}
+                    onChange={(e) => handleInputChange('note', e.target.value)}
                     rows={4}
                     className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent resize-none"
                     placeholder="Nếu bạn có câu hỏi hoặc yêu cầu đặc biệt, vui lòng ghi chú ở đây..."
                   />
+                  <p className="mt-1 text-sm text-gray-500">
+                    Tối đa 500 ký tự.
+                  </p>
                 </div>
               </div>
 
               <div className="mt-8 pt-6 border-t border-gray-200">
+                {submitError && (
+                  <p className="mb-4 text-sm text-red-600 text-center">{submitError}</p>
+                )}
                 <button
                   type="submit"
-                  className="w-full bg-green-600 hover:bg-green-700 text-white py-3 rounded-lg transition-colors"
+                  disabled={submitting || loadingTour || !tour}
+                  className="w-full bg-green-600 hover:bg-green-700 disabled:bg-gray-300 disabled:text-gray-500 text-white py-3 rounded-lg transition-colors"
                 >
-                  Gửi đăng ký
+                  {submitting ? 'Đang gửi...' : 'Gửi đăng ký'}
                 </button>
                 <p className="mt-4 text-sm text-gray-500 text-center">
                   Bằng cách gửi đăng ký, bạn đồng ý với điều khoản và chính sách của Healing Travel

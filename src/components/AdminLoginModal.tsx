@@ -4,6 +4,8 @@ import { Input } from './ui/input';
 import { Label } from './ui/label';
 import { Button } from './ui/button';
 import { Lock, Mail } from 'lucide-react';
+import { apiPost, NormalizedApiError } from '../services/api/http';
+import { setAdminToken } from '../services/auth/tokenStore';
 
 interface AdminLoginModalProps {
   isOpen: boolean;
@@ -21,27 +23,32 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
-  // Mock credentials - trong production sẽ kết nối với backend thật
-  const ADMIN_EMAIL = 'admin@healingtravel.vn';
-  const ADMIN_PASSWORD = 'admin123';
-
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setIsLoading(true);
-
-    // Simulate API call
-    setTimeout(() => {
-      if (email === ADMIN_EMAIL && password === ADMIN_PASSWORD) {
-        onLoginSuccess();
-        setEmail('');
-        setPassword('');
-        setError('');
+    try {
+      const data = await apiPost<{ token: string; expiredAt: string }>('/admin/login', {
+        email: email.trim(),
+        password,
+      });
+      setAdminToken({ token: data.token, expiredAt: data.expiredAt });
+      onLoginSuccess();
+      setEmail('');
+      setPassword('');
+      setError('');
+    } catch (err) {
+      const e = err as NormalizedApiError;
+      if (e.code === 'AUTH_FAILED' || e.code === 'INVALID_CREDENTIALS') {
+        setError('Sai email hoặc password.');
+      } else if (e.code === 'INVALID_INPUT') {
+        setError('Dữ liệu không hợp lệ. Vui lòng kiểm tra lại.');
       } else {
-        setError('Email hoặc mật khẩu không chính xác');
+        setError('Đã xảy ra lỗi. Vui lòng thử lại.');
       }
+    } finally {
       setIsLoading(false);
-    }, 500);
+    }
   };
 
   const handleClose = () => {
@@ -104,19 +111,6 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
               {error}
             </div>
           )}
-
-          {/* Demo Credentials Info */}
-          <div className="bg-blue-50 border border-blue-200 px-4 py-3 rounded-lg">
-            <p className="text-xs text-blue-800">
-              <strong>Thông tin demo:</strong>
-            </p>
-            <p className="text-xs text-blue-700 mt-1">
-              Email: admin@healingtravel.vn
-            </p>
-            <p className="text-xs text-blue-700">
-              Mật khẩu: admin123
-            </p>
-          </div>
 
           {/* Action Buttons */}
           <div className="flex gap-3 pt-2">
